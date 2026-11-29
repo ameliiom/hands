@@ -51,6 +51,39 @@
           "tag": "hands.whistle"
         }
       ]
+    },
+    {
+      "id": "hands_magnet_1",
+      "title": "hands.node.magnet_1",
+      "icon": "minecraft:lodestone",
+      "at": [
+        0,
+        5
+      ],
+      "cost": 2,
+      "perks": [
+        {
+          "tag": "hands.magnet.3"
+        }
+      ]
+    },
+    {
+      "id": "hands_magnet_2",
+      "title": "hands.node.magnet_2",
+      "icon": "minecraft:hopper",
+      "at": [
+        1,
+        5
+      ],
+      "cost": 3,
+      "needs": [
+        "hands_magnet_1"
+      ],
+      "perks": [
+        {
+          "tag": "hands.magnet.6"
+        }
+      ]
     }
   ]
 }

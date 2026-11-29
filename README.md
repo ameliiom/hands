@@ -8,6 +8,9 @@ For [Horizon](https://playhorizon.dev) (Minecraft: Java Edition 26.3 in Rust). Y
 - **Refill**: when a hotbar stack runs out by use (placing, eating, throwing), the same item from your inventory fills the slot. Dropping it with Q doesn't.
 - **A new tool**: when a tool breaks, one like it from your inventory takes its slot (the same tool first, else one of its kind).
 - **Sneak** while hitting to keep what you hold.
+- **A tool about to break** (10 uses left or fewer) blinks in its hotbar slot.
+- **Food values**: a food's tooltip shows the shanks it fills; holding food, the shanks it would fill blink on your hunger bar.
+- You see each swap in the game's own hotbar: the selected slot moves to the tool, and back when you stop digging.
 
 These four work for everyone, the host of a LAN world too, with nothing to earn.
 
@@ -16,7 +19,9 @@ With [Skills](https://github.com/ameliiom/skills), Hands adds nodes to Skills' o
 - **Snack I / II** (Farming): when hunger drops below 14 (then 17), you eat the best plain food from your inventory. Rotten flesh, spider eyes, poisonous potatoes, pufferfish, raw chicken, golden apples, suspicious stew and chorus fruit are never eaten.
 - **Torch Hand** (Mining, and placing torches earns Mining experience): right-click a dark floor or wall with a pickaxe or shovel and a torch from your inventory goes there. Chests, doors and other blocks still open as always. (A torch you only hold, lighting the way without placing anything, is the separate mod [Lights](https://github.com/ameliiom/aura-lights-mod).)
 - **Quick Climb I / II** (Exploration): climbing a ladder or vine while looking up goes 1.5x (then 2x) as fast.
-- **Horse Whistle** (Exploration): blow a goat horn while sneaking and the last horse you rode comes to you, if it is tamed, nobody sits on it, and it is within 128 blocks in the same world.
+- **Item Magnet I / II** (Exploration): dropped items within 3 (then 6) blocks drift to you; not while sneaking, never an item someone just threw or a friend's own loot.
+- **Well Fed** (Farming, after Snack II): three different cooked meals in a day give slow regeneration for 2 minutes, and hunger falls slower meanwhile.
+- **Horse Whistle** (Exploration): blow a goat horn and the last horse you rode comes to you, if it is tamed, nobody sits on it, and it is within 128 blocks in the same world.
 
 The marks where monsters can spawn are now part of [Map](https://github.com/ameliiom/map) (its light overlay, drawn in the world while you hold a torch).
 

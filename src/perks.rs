@@ -11,6 +11,12 @@ pub const TORCH: &str = "hands.torch";
 pub const CLIMB: &str = "hands.climb.";
 /// A goat horn blown while sneaking calls your last ridden horse.
 pub const WHISTLE: &str = "hands.whistle";
+/// Three different meals in a day make you Well Fed.
+pub const WELL_FED: &str = "hands.well_fed";
+/// Tags `hands.magnet.<n>`: dropped items within `n` blocks drift to you.
+pub const MAGNET: &str = "hands.magnet.";
+/// The widest magnet, and what `all_comforts` gives.
+pub const MAGNET_MAX: i32 = 6;
 /// The highest hunger line, and what `all_comforts` gives.
 pub const EAT_MAX: i32 = 17;
 /// The fastest climb, in percent of the game's.
@@ -25,12 +31,15 @@ pub struct Comforts {
     /// Climb speed in percent of the game's (0: the game's own).
     pub climb: i32,
     pub whistle: bool,
+    /// Blocks around you dropped items drift in from (0: none).
+    pub magnet: i32,
+    pub well_fed: bool,
 }
 
 impl Comforts {
     pub fn of(tags: &[String], all: bool) -> Self {
         if all {
-            return Comforts { eat: EAT_MAX, torch: true, climb: CLIMB_MAX, whistle: true };
+            return Comforts { eat: EAT_MAX, torch: true, climb: CLIMB_MAX, whistle: true, magnet: MAGNET_MAX, well_fed: true };
         }
         use crate::kit::comforts::{best, has};
         let best = |prefix: &str, max: i32| best(tags, prefix, max as usize) as i32;
@@ -39,6 +48,8 @@ impl Comforts {
             torch: has(tags, TORCH),
             climb: best(CLIMB, CLIMB_MAX),
             whistle: has(tags, WHISTLE),
+            magnet: best(MAGNET, MAGNET_MAX),
+            well_fed: has(tags, WELL_FED),
         }
     }
 
@@ -49,6 +60,8 @@ impl Comforts {
             torch: self.torch && on(setting::TORCH),
             climb: if on(setting::CLIMB) { self.climb } else { 0 },
             whistle: self.whistle && on(setting::WHISTLE),
+            magnet: self.magnet,
+            well_fed: self.well_fed,
         }
     }
 }
@@ -87,7 +100,7 @@ mod tests {
         assert_eq!(c, Comforts { eat: 17, torch: true, ..Comforts::default() });
         assert_eq!(Comforts::of(&t(&["hands.eat.99", "hands.climb.900"]), false), Comforts { eat: EAT_MAX, climb: CLIMB_MAX, ..Comforts::default() });
         assert_eq!(Comforts::of(&t(&["hands.climb.150", "hands.whistle"]), false), Comforts { climb: 150, whistle: true, ..Comforts::default() });
-        assert_eq!(Comforts::of(&t(&[]), true), Comforts { eat: 17, torch: true, climb: 200, whistle: true });
+        assert_eq!(Comforts::of(&t(&[]), true), Comforts { eat: 17, torch: true, climb: 200, whistle: true, magnet: 6, well_fed: true });
     }
 
     #[test]
@@ -95,7 +108,7 @@ mod tests {
         let all = Comforts::of(&[], true);
         assert_eq!(all.switched(|k| k != setting::EAT), Comforts { eat: 0, ..all });
         assert_eq!(all.switched(|k| k != setting::CLIMB && k != setting::WHISTLE), Comforts { climb: 0, whistle: false, ..all });
-        assert_eq!(all.switched(|_| false), Comforts::default());
+        assert_eq!(all.switched(|_| false), Comforts { magnet: MAGNET_MAX, well_fed: true, ..Comforts::default() }, "the magnet and Well Fed have no switch of their own");
         // Switches never give what wasn't earned.
         assert_eq!(Comforts::default().switched(|_| true), Comforts::default());
     }
@@ -118,7 +131,7 @@ mod tests {
         let given = crate::kit::comforts::tree_tags(&text);
         for tag in &given {
             let level = |p: &str, max: i32| tag.strip_prefix(p).is_some_and(|n| n.parse::<i32>().is_ok_and(|n| n <= max));
-            let read = level(EAT, EAT_MAX) || level(CLIMB, CLIMB_MAX) || [TORCH, WHISTLE].contains(&tag.as_str());
+            let read = level(EAT, EAT_MAX) || level(CLIMB, CLIMB_MAX) || level(MAGNET, MAGNET_MAX) || [TORCH, WHISTLE, WELL_FED].contains(&tag.as_str());
             assert!(read, "the tree gives {tag}, which Hands never reads");
         }
         assert_eq!(Comforts::of(&given, false), Comforts::of(&[], true), "some comfort has no node, or its node stops short");

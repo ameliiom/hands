@@ -120,7 +120,8 @@ The tree earns from pickaxe and shovel use, torches placed (`minecraft:used`), c
   this way moves 0.89 of itself, so "1x" is 0.129 (measured, `rules::GAME_CLIMB`).
 - **Horse Whistle**: while a player rides a horse, donkey, mule, skeleton or zombie horse or
   camel, it gets the tag `hands.rider.<uuid>` (kept over restarts; removed from the horses ridden
-  before). A goat horn blown while sneaking (`right_click_item`, the horn still sounds) brings the
+  before). A goat horn blown (`right_click_item`, the horn still sounds; from 0.4.2 sneak is not needed, as sneak only
+  ever means "the game's own way") brings the
   nearest tagged, tamed horse with nobody on it within 128 blocks in the same world
   (`teleport_to`).
 
@@ -189,3 +190,30 @@ repeated Skills' trees, and the in-world spawn marks repeated Map's light overla
 2. Skills tree Hands with eat on its own, Torch Hand, Spawn Marks, Quick Climb and Horse Whistle:
    built in 0.3.0.
 3. Nodes moved into Skills' Mining, Exploration and Farming trees; Spawn Marks moved into Map: 0.4.0.
+
+## 0.5.0 (2026-11-30): tool warning, item magnet, Well Fed, food values
+
+- **Tool warning**: a hotbar tool with 10 uses left or fewer blinks with the game's slot highlight
+  (half a second on, half off); the server tells the client which slots (`hands:worn`).
+- **Item Magnet I / II** (Exploration, 3 then 6 blocks): dropped items drift to the player's feet
+  and the game picks them up. Off while sneaking (Kit's one sneak rule); never an item still in its
+  pickup wait (just thrown) or kept for another player (Share's loot copies).
+- **Well Fed** (Farming, after Snack II): three different prepared foods within a game day give
+  Regeneration for 2 minutes, and hunger falls half as fast meanwhile. Meals are heard from the
+  game's `minecraft:used` statistic, which reaches the LAN host too (the eat hook does not).
+- **Food values**: every vanilla food's tooltip shows its shanks in the game's own sprites; holding
+  food, the shanks it would fill blink over the hunger bar.
+
+| Check (in the game, one player) | Result |
+|---|---|
+| Diamond pickaxe with 6 uses left in the hotbar | its slot lit in one picture, plain in the next |
+| Magnet reach 3: items at 2 and 5 blocks | the near one picked up, the far one stayed |
+| Reach 6 | both picked up |
+| Sneaking, an item 4 blocks away | stayed; picked up once sneaking stopped |
+| The player's own iron pickaxe thrown with Q | not pulled back |
+| Bread, steak, baked potato eaten in a row | Regeneration I for 2 minutes (2112 ticks left when read) |
+| Food tooltip and hunger-bar blink | drawn by the code above; not yet seen in a picture |
+
+The shared-upgrades idea (bigger stacks for pearls and potions) was tried and dropped: a stack
+carrying `max_stack_size` 64 still splits and merges at 16 in this build.
+

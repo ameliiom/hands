@@ -1,5 +1,5 @@
 //! The earned comforts on the server: eating on its own, the torch on a right-click, quick
-//! climbing and the horse whistle.
+//! climbing, the horse whistle and the item magnet.
 //!
 //! Hunger is read each tick rather than heard from `food_level_changed`, which the game never
 //! sends for the host of a LAN world (the owner's own player).
@@ -33,10 +33,22 @@ struct State {
     last_y: BTreeMap<u128, f64>,
     /// The horse each player rides or last rode (entity id), tagged `hands.rider.<uuid>`.
     rode: BTreeMap<u128, u32>,
+    /// Each player's meals toward Well Fed (food, game time), and the game time Well Fed ends.
+    meals: BTreeMap<u128, Vec<(String, i64)>>,
+    fed_until: BTreeMap<u128, i64>,
+    /// Each player's exhaustion after the last tick, while Well Fed.
+    exhaustion: BTreeMap<u128, f32>,
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { since_meal: BTreeMap::new(), last_y: BTreeMap::new(), rode: BTreeMap::new() });
+    Mutex::new(State {
+        since_meal: BTreeMap::new(),
+        last_y: BTreeMap::new(),
+        rode: BTreeMap::new(),
+        meals: BTreeMap::new(),
+        fed_until: BTreeMap::new(),
+        exhaustion: BTreeMap::new(),
+    });
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
     f(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))
@@ -101,6 +113,72 @@ pub fn tick(host: &mut dyn ServerHost) {
         }
         climb(host, p, c.climb);
         remember_horse(host, p);
+        magnet(host, p, c.magnet);
+        slower_hunger(host, p);
+    }
+}
+
+/// A player finished eating `item` (by hand or Snack): three different prepared foods within a
+/// game day make them Well Fed: slow Regeneration for 2 minutes, and hunger falls slower meanwhile.
+pub fn ate(host: &mut dyn ServerHost, p: PlayerRef, item: &str) {
+    if !comforts(&*host, p).well_fed {
+        return;
+    }
+    let Some(now) = p.level(&*host).and_then(|l| l.game_time(&*host)) else { return };
+    let before = with(|s| s.meals.get(&p.uuid()).cloned().unwrap_or_default());
+    let (meals, fed) = rules::meal(&before, item, now);
+    with(|s| s.meals.insert(p.uuid(), meals));
+    if !fed {
+        return;
+    }
+    if let (Some(living), Some(regen)) = (host.living(p.entity()), host.effect_key("minecraft:regeneration")) {
+        living.add_effect(host, &mod_api::ActiveEffect::new(regen, rules::WELL_FED_TICKS, 0, false, true, true));
+    }
+    with(|s| s.fed_until.insert(p.uuid(), now + i64::from(rules::WELL_FED_TICKS)));
+}
+
+/// While Well Fed, the exhaustion a tick adds counts half (the bar falls half as fast).
+fn slower_hunger(host: &mut dyn ServerHost, p: PlayerRef) {
+    let until = with(|s| s.fed_until.get(&p.uuid()).copied());
+    let (Some(until), Some(now), Some(food)) = (until, p.level(&*host).and_then(|l| l.game_time(&*host)), p.food(&*host)) else { return };
+    if now >= until {
+        with(|s| {
+            s.fed_until.remove(&p.uuid());
+            s.exhaustion.remove(&p.uuid());
+        });
+        return;
+    }
+    let last = with(|s| s.exhaustion.insert(p.uuid(), food.exhaustion));
+    if let Some(last) = last
+        && food.exhaustion > last
+    {
+        let slowed = last + (food.exhaustion - last) * rules::WELL_FED_EXHAUSTION;
+        if p.set_exhaustion(host, slowed) {
+            with(|s| s.exhaustion.insert(p.uuid(), slowed));
+        }
+    }
+}
+
+/// The item magnet: dropped items within reach drift to the player's feet, where the game picks
+/// them up as usual. Sneaking is the game's own way (no pull); an item just thrown (its pickup wait
+/// still running) or kept for another player (Share's loot copies) stays where it is.
+fn magnet(host: &mut dyn ServerHost, p: PlayerRef, reach: i32) {
+    if reach <= 0 || kit::sneak::held(&*host, p.entity()) || !matches!(p.game_mode(&*host), Some(GameMode::Survival | GameMode::Adventure)) {
+        return;
+    }
+    let (Some(level), Some(at)) = (p.level(&*host), p.entity().position(&*host)) else { return };
+    let r = f64::from(reach);
+    let near = level.entities_in(&*host, [at[0] - r, at[1] - r, at[2] - r], [at[0] + r, at[1] + r, at[2] + r]).unwrap_or_default();
+    for e in near {
+        let Some(item) = host.item_entity(e) else { continue };
+        let (Some(pos), Some(delay)) = (e.position(&*host), item.pickup_delay(&*host)) else { continue };
+        if !rules::magnet_takes(delay, item.target(&*host), p.uuid()) {
+            continue;
+        }
+        let offset = [pos[0] - at[0], pos[1] - at[1], pos[2] - at[2]];
+        if let Some(v) = rules::magnet_pull(offset, r) {
+            e.set_velocity(host, v);
+        }
     }
 }
 
@@ -158,11 +236,12 @@ fn remember_horse(host: &mut dyn ServerHost, p: PlayerRef) {
     }
 }
 
-/// A goat horn blown while sneaking: the last ridden horse, if tamed, free and within 128 blocks
-/// in this world, comes to the player. The horn sounds as always.
+/// A goat horn blown: the last ridden horse, if tamed, free and within 128 blocks in this world,
+/// comes to the player. The horn sounds as always. Sneaking blows it the game's own way only (the one
+/// sneak rule), so sneak never means "call".
 pub fn whistle(host: &mut dyn ServerHost, stack: &ItemStack) {
     let Some(p) = host.players().acting_player() else { return };
-    if stack.item().id(&*host) != "minecraft:goat_horn" || p.entity().is_crouching(&*host) != Some(true) || !comforts(&*host, p).whistle {
+    if stack.item().id(&*host) != "minecraft:goat_horn" || p.entity().is_shift_key_down(&*host) == Some(true) || !comforts(&*host, p).whistle {
         return;
     }
     let Some(at) = p.entity().position(&*host) else { return };
@@ -290,5 +369,8 @@ pub fn forget(player: u128) {
         s.since_meal.remove(&player);
         s.last_y.remove(&player);
         s.rode.remove(&player);
+        s.meals.remove(&player);
+        s.fed_until.remove(&player);
+        s.exhaustion.remove(&player);
     });
 }

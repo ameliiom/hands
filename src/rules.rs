@@ -206,9 +206,120 @@ pub fn call_horse(horses: &[Horse]) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// Prepared foods: what a meal is made of. Raw food, fruit and snacks don't count toward Well Fed.
+pub fn prepared(item: &str) -> bool {
+    item.starts_with("minecraft:cooked_")
+        || matches!(
+            item,
+            "minecraft:baked_potato" | "minecraft:bread" | "minecraft:pumpkin_pie" | "minecraft:mushroom_stew" | "minecraft:rabbit_stew" | "minecraft:beetroot_soup"
+        )
+}
+
+/// One game day, in ticks: the window three different meals must fall in.
+pub const DAY: i64 = 24_000;
+/// How long Well Fed lasts (2 minutes), and how much slower hunger falls meanwhile.
+pub const WELL_FED_TICKS: i32 = 2_400;
+pub const WELL_FED_EXHAUSTION: f32 = 0.5;
+
+/// A meal eaten: the meals kept (one per food, its latest time, within the last day) and whether
+/// this one makes three different prepared foods in a day (Well Fed starts, and the count restarts).
+pub fn meal(meals: &[(String, i64)], item: &str, now: i64) -> (Vec<(String, i64)>, bool) {
+    let mut kept: Vec<(String, i64)> = meals.iter().filter(|(i, t)| i != item && now - t < DAY).cloned().collect();
+    if !prepared(item) {
+        return (kept, false);
+    }
+    kept.push((item.to_owned(), now));
+    if kept.len() >= 3 { (Vec::new(), true) } else { (kept, false) }
+}
+
+/// The hunger icons a food fills from `level` (0 to 20): the first and last half-shank positions
+/// (1-based, 1 to 20) it would raise, None when the bar is full or the food gives nothing.
+pub fn fills(level: i32, nutrition: i32) -> Option<(i32, i32)> {
+    let to = (level + nutrition).min(20);
+    (to > level).then_some((level + 1, to))
+}
+
+/// A tool with this many uses left, or fewer, blinks in its hotbar slot.
+pub const WORN_AT: i64 = 10;
+
+/// The hotbar slots (bits 0 to 8) whose tool is about to break.
+pub fn worn_slots(hotbar: &[(usize, Option<i64>)]) -> u32 {
+    hotbar.iter().filter(|(slot, uses)| *slot < 9 && uses.is_some_and(|u| u <= WORN_AT)).fold(0, |bits, (slot, _)| bits | 1 << slot)
+}
+
+/// Whether the blink shows on client tick `tick`: on half a second, off half a second.
+pub fn blink_on(tick: u32) -> bool {
+    tick % 20 < 10
+}
+
+/// How fast (blocks a tick) an item drifts to a player's feet from `offset` (item minus player):
+/// None outside `reach` or already at the feet; else toward them, slower than walking.
+pub fn magnet_pull(offset: [f64; 3], reach: f64) -> Option<[f64; 3]> {
+    let d = offset.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if reach <= 0.0 || d > reach || d < 0.5 {
+        return None;
+    }
+    let speed = 0.25_f64.min(d / 4.0);
+    Some(offset.map(|v| -v / d * speed))
+}
+
+/// Whether a dropped item may drift to a player: no pickup wait left (a player didn't just throw
+/// it) and nobody else is its only taker (Share's per-player loot copies).
+pub fn magnet_takes(pickup_delay: i32, only_for: Option<u128>, player: u128) -> bool {
+    pickup_delay <= 0 && only_for.is_none_or(|p| p == player)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn three_different_meals_in_a_day_make_well_fed() {
+        let (m, fed) = meal(&[], "minecraft:bread", 0);
+        assert!(!fed);
+        let (m, fed) = meal(&m, "minecraft:bread", 100);
+        assert!(!fed && m.len() == 1, "bread every time doesn't do it");
+        let (m, fed) = meal(&m, "minecraft:apple", 200);
+        assert!(!fed && m.len() == 1, "an apple is no meal");
+        let (m, fed) = meal(&m, "minecraft:cooked_beef", 300);
+        assert!(!fed && m.len() == 2);
+        let (m, fed) = meal(&m, "minecraft:baked_potato", 400);
+        assert!(fed && m.is_empty(), "three meals: well fed, count again");
+        let (m, _) = meal(&[("minecraft:bread".into(), 0), ("minecraft:cooked_cod".into(), 3)], "minecraft:cooked_beef", DAY + 5);
+        assert_eq!(m.len(), 1, "yesterday's meals are gone");
+    }
+
+    #[test]
+    fn a_food_fills_the_shanks_after_the_current_level() {
+        assert_eq!(fills(14, 5), Some((15, 19)));
+        assert_eq!(fills(18, 8), Some((19, 20)), "never past a full bar");
+        assert_eq!(fills(20, 4), None);
+        assert_eq!(fills(5, 0), None);
+    }
+
+    #[test]
+    fn worn_tools_blink_in_their_hotbar_slot() {
+        let bar = [(0, Some(200)), (2, Some(10)), (3, Some(1)), (5, None), (9, Some(2))];
+        assert_eq!(worn_slots(&bar), 0b1100);
+        assert!(blink_on(0) && blink_on(9) && !blink_on(10) && blink_on(20));
+    }
+
+    #[test]
+    fn the_magnet_pulls_gently_within_its_reach() {
+        assert_eq!(magnet_pull([4.0, 0.0, 0.0], 3.0), None, "beyond reach");
+        assert_eq!(magnet_pull([0.2, 0.0, 0.0], 3.0), None, "at the feet");
+        let v = magnet_pull([2.0, 0.0, 0.0], 3.0).unwrap();
+        assert!(v[0] < 0.0 && v[0] > -0.26, "toward the player, slower than walking: {v:?}");
+        assert_eq!(magnet_pull([2.0, 0.0, 0.0], 0.0), None, "not earned");
+    }
+
+    #[test]
+    fn the_magnet_skips_thrown_items_and_friends_loot() {
+        assert!(magnet_takes(0, None, 7));
+        assert!(!magnet_takes(30, None, 7), "just thrown");
+        assert!(!magnet_takes(0, Some(8), 7), "a friend's loot copy");
+        assert!(magnet_takes(0, Some(7), 7), "my own loot copy");
+    }
 
     #[test]
     fn climbing_is_faster_only_up_a_ladder_looking_up() {

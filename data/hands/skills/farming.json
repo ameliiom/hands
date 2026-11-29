@@ -4,7 +4,7 @@
     {
       "id": "hands_eat_1",
       "title": "hands.node.eat_1",
-      "icon": "minecraft:bread",
+      "icon": "minecraft:baked_potato",
       "at": [
         0,
         6
@@ -31,6 +31,24 @@
       "perks": [
         {
           "tag": "hands.eat.17"
+        }
+      ]
+    },
+    {
+      "id": "hands_well_fed",
+      "title": "hands.node.well_fed",
+      "icon": "minecraft:rabbit_stew",
+      "at": [
+        2,
+        6
+      ],
+      "cost": 2,
+      "needs": [
+        "hands_eat_2"
+      ],
+      "perks": [
+        {
+          "tag": "hands.well_fed"
         }
       ]
     }

@@ -12,7 +12,13 @@
   "hands.node.whistle": "Horse Whistle",
   "skills.perk.hands.climb.150": "Climbing a ladder or vine while looking up goes 1.5x faster",
   "skills.perk.hands.climb.200": "Climbing a ladder or vine while looking up goes 2x faster",
-  "skills.perk.hands.whistle": "Blow a goat horn while sneaking to call your last ridden horse within 128 blocks",
+  "skills.perk.hands.whistle": "Blow a goat horn to call your last ridden horse within 128 blocks",
   "hands.config.climb": "Quick climb",
-  "hands.config.whistle": "Horse whistle"
+  "hands.config.whistle": "Horse whistle",
+  "hands.node.magnet_1": "Item Magnet I",
+  "hands.node.magnet_2": "Item Magnet II",
+  "skills.perk.hands.magnet.3": "Dropped items within 3 blocks drift to you (not while sneaking)",
+  "skills.perk.hands.magnet.6": "Dropped items within 6 blocks drift to you (not while sneaking)",
+  "hands.node.well_fed": "Well Fed",
+  "skills.perk.hands.well_fed": "Three different cooked meals in a day: slow regeneration for 2 minutes, and hunger falls slower"
 }

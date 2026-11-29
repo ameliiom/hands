@@ -16,13 +16,16 @@
 mod kit;
 #[cfg(not(kit_local))]
 use ::kit;
+mod client;
 mod comforts;
+mod payloads;
 pub mod perks;
 pub mod rules;
 mod server;
 
 use mod_api::{
-    Flow, Hooks, HostSide, InteractionResult,
+    ClientHost, ClientTickPostEvent, GuiLayer, GuiLayerDrawEvent, GuiLayerPlacement, IPayloadContext, PayloadId,
+    RegisterGuiLayersEvent, PlayerStatAwardEvent, Flow, Hooks, HostSide, InteractionResult,
     ItemTossEvent, LeftClickBlockEvent, PlayerBreakSpeedEvent, PlayerLoggedOutEvent, Registrar, RegistrationContext,
     RightClickItemEvent, ServerHost, ServerTickEvent, ServerTickPhase, UseItemOnBlockEvent, UsePhase,
 };
@@ -30,6 +33,13 @@ use mod_api::{
 use mod_api::prelude::*;
 
 pub(crate) const MOD_ID: &str = "hands";
+/// The layer that blinks worn tools and the shanks a held food fills, over the whole HUD bar row.
+const LAYER: &str = "hands:hud";
+
+fn on_worn(worn: payloads::Worn, _: &mut dyn IPayloadContext) -> Result<(), String> {
+    client::worn(worn.slots.0 as u32);
+    Ok(())
+}
 
 #[derive(Default)]
 pub struct Mod;
@@ -42,6 +52,27 @@ impl Hooks for Mod {
                 eprintln!("[hands] the setting {}: {e:?}", key.key);
             }
         }
+        let mut handlers = r.payload_handlers();
+        let mut v1 = handlers.registrar("1").optional();
+        let _ = payloads::WORN.set(v1.play_to_client_typed(PayloadId("hands:worn".into()), on_worn));
+        for food in client::FOODS {
+            let key = r.item_key(food);
+            r.attach_item_part(key, "hands:food_value", std::sync::Arc::new(client::FoodValue));
+        }
+    }
+
+    fn register_gui_layers(&self, _: &RegistrationContext, event: &mut RegisterGuiLayersEvent<'_>) {
+        event.layers.push(GuiLayer { id: LAYER.into(), placement: GuiLayerPlacement::Below("minecraft:chat".into()) });
+    }
+
+    fn gui_layer_draw(&self, host: &dyn ClientHost, event: &mut GuiLayerDrawEvent<'_>) {
+        if event.layer == LAYER {
+            client::draw(host, event.draw);
+        }
+    }
+
+    fn client_tick_post(&self, _: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+        client::tick();
     }
 
     /// The first hit on a block (a dig's start): the right tool to the hand.
@@ -78,6 +109,20 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    /// A food used (eaten by hand or by Snack: the game counts it in `minecraft:used`, for the
+    /// host of a LAN world too): a meal toward Well Fed.
+    fn player_stat_award(&self, host: &mut dyn ServerHost, event: &mut PlayerStatAwardEvent<'_>) -> Flow {
+        if event.stat_type.as_str() == "minecraft:used"
+            && event.value > 0
+            && let Some(p) = host.players().server_players().into_iter().find(|p| p.uuid() == event.player)
+        {
+            let item = event.stat.clone();
+            // Only prepared foods count (`rules::prepared`); any other item used is passed over there.
+            comforts::ate(host, p, &item);
+        }
+        Flow::Continue
+    }
+
     /// A toss empties a hand without using it: no refill.
     fn item_toss(&self, _: &mut dyn ServerHost, event: &mut ItemTossEvent) -> Flow {
         server::tossed(event.player);
@@ -87,6 +132,7 @@ impl Hooks for Mod {
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             server::tick(host);
+            server::tell_worn(host);
             comforts::tick(host);
         }
     }
@@ -95,8 +141,4 @@ impl Hooks for Mod {
         server::forget(event.player);
         comforts::forget(event.player);
     }
-
-
-
-
 }

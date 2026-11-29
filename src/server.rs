@@ -44,11 +44,11 @@ fn slots(host: &dyn Host, p: PlayerRef) -> Vec<(u32, ItemStack)> {
     p.inventory_slots(host).unwrap_or_default().into_iter().filter(|(s, st)| *s < 36 && st.count() > 0).collect()
 }
 
-/// The first hit on a block: the hotbar's fastest tool for it comes to the hand. Sneak to keep
-/// what you hold.
+/// The first hit on a block: the hotbar's fastest tool for it comes to the hand. Sneak (the key, the
+/// one rule of every mod: the game's own way, just this once) keeps what you hold.
 pub fn hit(host: &mut dyn ServerHost, pos: [i32; 3]) {
     let Some(p) = host.players().acting_player() else { return };
-    if p.entity().is_crouching(&*host) == Some(true) {
+    if p.entity().is_shift_key_down(&*host) == Some(true) {
         return;
     }
     let (Some(level), Some(held)) = (p.level(&*host), p.selected_slot(&*host)) else { return };
@@ -149,7 +149,28 @@ fn refill(host: &mut dyn ServerHost, p: PlayerRef, before: &Hand, all: &[(u32, I
 }
 
 /// A player left.
+/// What each player's client was last told about worn tools in the hotbar.
+static WORN_TOLD: std::sync::Mutex<BTreeMap<u128, u32>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// Each tick: a client hears when the set of hotbar slots holding a tool about to break changes
+/// (a client not ready yet is told on a later tick).
+pub fn tell_worn(host: &mut dyn ServerHost) {
+    let Some(token) = crate::payloads::WORN.get() else { return };
+    for p in host.players().server_players() {
+        let bar: Vec<(usize, Option<i64>)> =
+            slots(&*host, p).iter().filter(|(s, _)| *s < 9).map(|(s, st)| (*s as usize, uses(&*host, st))).collect();
+        let bits = rules::worn_slots(&bar);
+        if crate::kit::sync::lock(&WORN_TOLD).get(&p.uuid()) == Some(&bits) {
+            continue;
+        }
+        if token.send(host, p, &crate::payloads::Worn { slots: mod_api::VarInt(bits as i32) }).is_ok() {
+            crate::kit::sync::lock(&WORN_TOLD).insert(p.uuid(), bits);
+        }
+    }
+}
+
 pub fn forget(player: u128) {
+    crate::kit::sync::lock(&WORN_TOLD).remove(&player);
     with(|s| {
         s.hands.remove(&player);
         s.tossed.remove(&player);
